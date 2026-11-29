@@ -71,12 +71,15 @@
         }
         .sheet {
             max-width: 210mm;
+            min-height: 281mm;
             margin: 0 auto;
             background: #ffffff;
             padding: 8mm 10mm;
             border-radius: 6px;
             box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
             position: relative;
+            display: flex;
+            flex-direction: column;
         }
         .watermark {
             position: fixed;
@@ -91,6 +94,14 @@
         .sheet-content {
             position: relative;
             z-index: 1;
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
+        }
+        .table-fill-wrap {
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
         }
         .doc-header {
             text-align: center;
@@ -127,8 +138,10 @@
         }
         .absensi-table {
             width: 100%;
+            height: 100%;
+            flex: 1 1 auto;
             border-collapse: collapse;
-            font-size: 8pt;
+            font-size: 8.5pt;
             table-layout: fixed;
         }
         .absensi-table tr {
@@ -137,17 +150,18 @@
         .absensi-table th,
         .absensi-table td {
             border: 1px solid #1e293b;
-            padding: 2.5px 4px;
+            padding: 3px 4px;
             text-align: center;
             vertical-align: middle;
             white-space: nowrap;
         }
         .absensi-table th {
+            height: 24px;
             background-color: #e6e6e6;
             font-weight: 700;
             color: #0f172a;
             padding: 4px;
-            font-size: 7.8pt;
+            font-size: 8pt;
             line-height: 1.15;
         }
         .absensi-table td.col-ket {
@@ -194,19 +208,28 @@
             vertical-align: bottom;
         }
         @media print {
+            html,
             body {
+                height: 100%;
                 background: #ffffff;
                 padding: 0;
+                margin: 0;
             }
             .no-print-bar {
                 display: none !important;
             }
             .sheet {
                 max-width: 100%;
+                min-height: 0;
+                height: 100%;
                 margin: 0;
                 padding: 0;
                 border-radius: 0;
                 box-shadow: none;
+                overflow: hidden;
+            }
+            .sheet-content {
+                height: 100%;
             }
             .absensi-table th {
                 background-color: #e6e6e6 !important;
@@ -269,6 +292,7 @@
                     </tr>
                 </table>
 
+                <div class="table-fill-wrap">
                 <table class="absensi-table">
                     <thead>
                         <tr>
@@ -318,6 +342,7 @@
                         @endforelse
                     </tbody>
                 </table>
+                </div>
 
                 <table class="footer-grid">
                     <tr>

@@ -561,22 +561,26 @@ class AttendanceRecapService
 
             $fingerScan1 = $t1['inpresent'] ?? '-';
             $fingerScan4 = $t1['outpresent'] ?? '-';
-            $hasFingerScan = $fingerScan1 !== '-' || $fingerScan4 !== '-' || ! empty($rawMidScans);
-            // Prioritas sumber: jika absen mesin finger ada (meskipun juga absen HP), selalu gunakan data mesin finger;
-            // data HP (Tirtafield) hanya dipakai jika tidak ada absen mesin finger pada tanggal tersebut.
-            $useTirtafield = ! $hasFingerScan && $tf !== null;
+            [$fingerScan2, $fingerScan3, $isShift] = $this->resolveMiddayScans($fingerScan1, $fingerScan4, $rawMidScans, $isWeekend);
 
-            if ($useTirtafield) {
-                $scan1 = $tf['masuk'];
-                $scan2 = $tf['istirahatKeluar'];
-                $scan3 = $tf['istirahatMasuk'];
-                $scan4 = $tf['pulang'];
-                $isShift = false;
-            } else {
-                $scan1 = $fingerScan1;
-                $scan4 = $fingerScan4;
-                [$scan2, $scan3, $isShift] = $this->resolveMiddayScans($scan1, $scan4, $rawMidScans, $isWeekend);
+            // Jika table1.outpresent hanya mengulang jam scan tengah hari (keluar/masuk siang), jangan dianggap scan pulang.
+            if ($fingerScan4 !== '-' && ($fingerScan4 === $fingerScan2 || $fingerScan4 === $fingerScan3)) {
+                $fingerScan4 = '-';
             }
+
+            $hasFingerScan = $fingerScan1 !== '-' || $fingerScan2 !== '-' || $fingerScan3 !== '-' || $fingerScan4 !== '-' || ! empty($rawMidScans);
+
+            // Prioritas per slot: mesin finger selalu diutamakan jika ada; absen HP (Tirtafield) hanya mengisi slot yang belum ada di mesin finger.
+            $usedTfMasuk = ($fingerScan1 === '-' && $tf !== null && $tf['masuk'] !== '-');
+            $usedTfKeluarSiang = ($fingerScan2 === '-' && $tf !== null && $tf['istirahatKeluar'] !== '-');
+            $usedTfMasukSiang = ($fingerScan3 === '-' && $tf !== null && $tf['istirahatMasuk'] !== '-');
+            $usedTfPulang = ($fingerScan4 === '-' && $tf !== null && $tf['pulang'] !== '-');
+
+            $scan1 = $usedTfMasuk ? $tf['masuk'] : $fingerScan1;
+            $scan2 = $usedTfKeluarSiang ? $tf['istirahatKeluar'] : $fingerScan2;
+            $scan3 = $usedTfMasukSiang ? $tf['istirahatMasuk'] : $fingerScan3;
+            $scan4 = $usedTfPulang ? $tf['pulang'] : $fingerScan4;
+            $usedTirtafield = $usedTfMasuk || $usedTfKeluarSiang || $usedTfMasukSiang || $usedTfPulang;
 
             $hasTable1Scan = ($scan1 !== '-' || $scan4 !== '-');
             $hasScan = ($hasTable1Scan || $scan2 !== '-' || $scan3 !== '-');
@@ -617,18 +621,26 @@ class AttendanceRecapService
                 $statusKehadiran = '(-)';
             }
 
-            if ($hasScan && in_array($hariIndo, ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'], true) && ! $isHoliday) {
+            // Pada hari Sabtu, Minggu, dan hari libur nasional tidak ada kriteria terlambat/pulang cepat.
+            if ($hasScan && ! $isLibur) {
                 [$isLate, $fpNotes, $scan1Late, $scan2Early, $scan3Late] = $this->evaluateFingerprintPunctuality($scan1, $scan2, $scan3, $scan4, $hariIndo, $isShift);
                 $notes = array_merge($notes, $fpNotes);
             }
 
-            if ($useTirtafield) {
-                if ($tf['is_late'] && ! $isLate && ! $isHoliday) {
+            if ($usedTirtafield) {
+                if ($usedTfMasuk && $tf['is_late'] && ! $isLate && ! $isLibur) {
                     $isLate = true;
                     $scan1Late = true;
                     $fpNotes[] = 'Telat Masuk Pagi';
                 }
-                $notes = array_merge($notes, $tf['notes']);
+                if (! $isLibur) {
+                    $notes = array_merge($notes, $tf['notes']);
+                } else {
+                    $notes = array_merge($notes, array_filter(
+                        $tf['notes'],
+                        static fn (string $note): bool => stripos($note, 'terlambat') === false && stripos($note, 'telat') === false
+                    ));
+                }
             }
 
             if ($hasReason) {
@@ -650,14 +662,14 @@ class AttendanceRecapService
             if ($hasReason) {
                 $sources[] = 'Attendant';
             }
-            if ($useTirtafield) {
+            if ($usedTirtafield) {
                 $sources[] = 'Tirtafield';
             }
             if (empty($sources)) {
                 $sources[] = $t1 !== null ? 'Attendant' : 'Attendance';
             }
 
-            $lokasi = $useTirtafield
+            $lokasi = ($usedTirtafield && ! $hasFingerScan)
                 ? (! empty($tf['locations']) ? implode(', ', array_unique($tf['locations'])) : 'Tirtafield')
                 : ($hasScan ? 'Mesin Fingerprint' : '-');
 

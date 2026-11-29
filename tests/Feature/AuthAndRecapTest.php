@@ -230,19 +230,93 @@ class AuthAndRecapTest extends TestCase
             ->assertJsonPath('data.logs.0.scan1', '08:45')
             ->assertJsonPath('data.logs.0.scan4', '17:05')
             ->assertJsonPath('data.logs.0.sumber', 'Tirtafield')
-            // 2026-11-17: absen mesin finger DAN absen HP -> pakai data mesin finger saja (tidak tercampur HP)
+            // 2026-11-17: masuk ada di mesin finger (07:50) & HP (08:40) -> masuk ambil mesin finger (07:50);
+            // pulang tidak ada di mesin finger & ada di HP (17:15) -> pulang ambil HP (17:15)
             ->assertJsonPath('data.logs.1.tanggal', '2026-11-17')
             ->assertJsonPath('data.logs.1.scan1', '07:50')
-            ->assertJsonPath('data.logs.1.scan4', '-')
-            ->assertJsonPath('data.logs.1.status_kehadiran', 'Belum Pulang')
+            ->assertJsonPath('data.logs.1.scan4', '17:15')
+            ->assertJsonPath('data.logs.1.status_kehadiran', 'Hadir Penuh')
             ->assertJsonPath('data.logs.1.is_late', false)
-            ->assertJsonPath('data.logs.1.lokasi', 'Mesin Fingerprint')
-            ->assertJsonPath('data.logs.1.sumber', 'Attendance')
+            ->assertJsonPath('data.logs.1.sumber', 'Attendance + Tirtafield')
             // 2026-11-18: hanya absen mesin finger -> pakai data mesin finger
             ->assertJsonPath('data.logs.2.tanggal', '2026-11-18')
             ->assertJsonPath('data.logs.2.scan1', '14:15')
             ->assertJsonPath('data.logs.2.scan4', '22:05')
             ->assertJsonPath('data.logs.2.sumber', 'Attendance');
+    }
+
+    public function test_weekends_and_holidays_have_no_lateness_criteria(): void
+    {
+        $user = User::where('nik', 'P242101')->firstOrFail();
+
+        // Sabtu 2026-11-28: masuk jam 10:30 via Tirtafield dengan status Terlambat
+        // Minggu 2026-11-29: masuk jam 11:00 via Fingerprint
+        // Hari Besar Natal 2026-12-25 (Jumat): masuk jam 10:15 via Tirtafield dengan status Terlambat
+        DB::table('presensi')->insert([
+            [
+                'nik' => 'K202609',
+                'pgw_nama' => 'Kontrak Satu',
+                'tanggal' => '2026-11-28',
+                'slot_type' => 'masuk',
+                'waktu' => '2026-11-28 10:30:00',
+                'status' => 'Terlambat (150 Menit)',
+                'approval_status' => 'approved',
+                'tipe_pengajuan' => 'dalamRadius',
+            ],
+            [
+                'nik' => 'K202609',
+                'pgw_nama' => 'Kontrak Satu',
+                'tanggal' => '2026-11-28',
+                'slot_type' => 'pulang',
+                'waktu' => '2026-11-28 14:00:00',
+                'status' => 'Tepat Waktu',
+                'approval_status' => 'approved',
+                'tipe_pengajuan' => 'dalamRadius',
+            ],
+            [
+                'nik' => 'K202609',
+                'pgw_nama' => 'Kontrak Satu',
+                'tanggal' => '2026-12-25',
+                'slot_type' => 'masuk',
+                'waktu' => '2026-12-25 10:15:00',
+                'status' => 'Terlambat (135 Menit)',
+                'approval_status' => 'approved',
+                'tipe_pengajuan' => 'dalamRadius',
+            ],
+        ]);
+
+        DB::table('table1')->insert([
+            'emp_id' => 6,
+            'dtgl' => '2026-11-29',
+            'inpresent' => '11:00:00',
+            'outpresent' => '15:00:00',
+        ]);
+
+        $weekendDetail = $this->actingAs($user)->getJson('/rekap/non_tetap/detail/K202609?start_date=2026-11-28&end_date=2026-11-29');
+        $weekendDetail->assertStatus(200)
+            ->assertJsonCount(2, 'data.logs')
+            ->assertJsonPath('data.logs.0.tanggal', '2026-11-28')
+            ->assertJsonPath('data.logs.0.is_libur', true)
+            ->assertJsonPath('data.logs.0.is_late', false)
+            ->assertJsonPath('data.logs.0.scan1_late', false)
+            ->assertJsonPath('data.logs.0.fp_notes', '')
+            ->assertJsonPath('data.logs.0.ketepatan', 'Tepat Waktu')
+            ->assertJsonPath('data.logs.1.tanggal', '2026-11-29')
+            ->assertJsonPath('data.logs.1.is_libur', true)
+            ->assertJsonPath('data.logs.1.is_late', false)
+            ->assertJsonPath('data.logs.1.scan1_late', false)
+            ->assertJsonPath('data.logs.1.fp_notes', '')
+            ->assertJsonPath('data.logs.1.ketepatan', 'Tepat Waktu');
+
+        $holidayDetail = $this->actingAs($user)->getJson('/rekap/non_tetap/detail/K202609?start_date=2026-12-25&end_date=2026-12-25');
+        $holidayDetail->assertStatus(200)
+            ->assertJsonCount(1, 'data.logs')
+            ->assertJsonPath('data.logs.0.tanggal', '2026-12-25')
+            ->assertJsonPath('data.logs.0.is_libur', true)
+            ->assertJsonPath('data.logs.0.is_late', false)
+            ->assertJsonPath('data.logs.0.scan1_late', false)
+            ->assertJsonPath('data.logs.0.fp_notes', '')
+            ->assertJsonPath('data.logs.0.ketepatan', 'Tepat Waktu');
     }
 
     public function test_user_can_logout(): void
